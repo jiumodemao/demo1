@@ -1,0 +1,17 @@
+# npm 依赖（几十万个文件，随时可下载）
+node_modules/
+
+# Rust 编译产物（几百 MB，随时可编译）
+src-tauri/target/
+
+# 前端打包产物
+dist/
+dist-electron/
+out/
+
+# 编辑器临时文件
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
