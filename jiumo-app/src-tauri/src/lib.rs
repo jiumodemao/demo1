@@ -113,7 +113,9 @@ impl AppState {
                     for cat in &mut self.categories {
                         cat.is_preset = true;
                     }
-                    self.save_categories();
+                    if let Err(e) = self.save_categories() {
+                        eprintln!("迁移分类数据失败: {}", e);
+                    }
                 }
             }
         }
@@ -127,18 +129,24 @@ impl AppState {
         }
     }
 
-    fn save_expenses(&self) {
-        let _ = fs::create_dir_all(&self.data_dir);
-        if let Ok(json) = serde_json::to_string_pretty(&self.expenses) {
-            let _ = fs::write(self.expenses_file(), json);
-        }
+    fn save_expenses(&self) -> Result<(), String> {
+        fs::create_dir_all(&self.data_dir)
+            .map_err(|e| format!("创建数据目录失败: {}", e))?;
+        let json = serde_json::to_string_pretty(&self.expenses)
+            .map_err(|e| format!("序列化失败: {}", e))?;
+        fs::write(self.expenses_file(), json)
+            .map_err(|e| format!("写入文件失败: {}", e))?;
+        Ok(())
     }
 
-    fn save_categories(&self) {
-        let _ = fs::create_dir_all(&self.data_dir);
-        if let Ok(json) = serde_json::to_string_pretty(&self.categories) {
-            let _ = fs::write(self.categories_file(), json);
-        }
+    fn save_categories(&self) -> Result<(), String> {
+        fs::create_dir_all(&self.data_dir)
+            .map_err(|e| format!("创建数据目录失败: {}", e))?;
+        let json = serde_json::to_string_pretty(&self.categories)
+            .map_err(|e| format!("序列化失败: {}", e))?;
+        fs::write(self.categories_file(), json)
+            .map_err(|e| format!("写入文件失败: {}", e))?;
+        Ok(())
     }
 
     fn init_default_categories(&mut self) {
@@ -181,7 +189,9 @@ impl AppState {
                 id += 1;
             }
         }
-        self.save_categories();
+        if let Err(e) = self.save_categories() {
+            eprintln!("保存默认分类失败: {}", e);
+        }
     }
 }
 
@@ -231,8 +241,10 @@ fn add_expense(data: AddExpenseData, state: State<'_, Mutex<AppState>>) -> Resul
 
     let category_name = cat.as_ref().map(|c| c.name.clone()).unwrap_or_else(|| "未知".into());
     let parent_category_name = parent_cat.as_ref().map(|c| c.name.clone()).unwrap_or_default();
-    let category_icon = parent_cat.as_ref().map(|c| c.icon.clone())
-        .or_else(|| cat.as_ref().map(|c| c.icon.clone()))
+    // 子分类图标优先；若为空则回退到父分类图标
+    let category_icon = cat.as_ref()
+        .and_then(|c| if c.icon.is_empty() { None } else { Some(c.icon.clone()) })
+        .or_else(|| parent_cat.as_ref().map(|c| c.icon.clone()))
         .unwrap_or_default();
 
     let record = ExpenseRecord {
@@ -249,7 +261,7 @@ fn add_expense(data: AddExpenseData, state: State<'_, Mutex<AppState>>) -> Resul
 
     app.next_id += 1;
     app.expenses.push(record.clone());
-    app.save_expenses();
+    app.save_expenses()?;
     Ok(record)
 }
 
@@ -294,6 +306,19 @@ fn get_expenses(filters: Option<ExpenseFilters>, state: State<'_, Mutex<AppState
 fn add_category(data: AddCategoryData, state: State<'_, Mutex<AppState>>) -> Result<Category, String> {
     let mut app = state.lock().map_err(|e| e.to_string())?;
 
+    // 验证名称非空
+    let name = data.name.trim().to_string();
+    if name.is_empty() {
+        return Err("分类名称不能为空".to_string());
+    }
+
+    // 验证父分类存在
+    if let Some(pid) = data.parent_id {
+        if !app.categories.iter().any(|c| c.id == pid) {
+            return Err("父分类不存在".to_string());
+        }
+    }
+
     // 计算新 ID
     let new_id = app.categories.iter().map(|c| c.id).max().unwrap_or(0) + 1;
     // 计算排序号
@@ -303,7 +328,7 @@ fn add_category(data: AddCategoryData, state: State<'_, Mutex<AppState>>) -> Res
 
     let category = Category {
         id: new_id,
-        name: data.name,
+        name,
         icon: data.icon.unwrap_or_else(|| "📌".into()),
         parent_id: data.parent_id,
         sort_order,
@@ -312,13 +337,19 @@ fn add_category(data: AddCategoryData, state: State<'_, Mutex<AppState>>) -> Res
     };
 
     app.categories.push(category.clone());
-    app.save_categories();
+    app.save_categories()?;
     Ok(category)
 }
 
 #[tauri::command]
 fn update_category(data: UpdateCategoryData, state: State<'_, Mutex<AppState>>) -> Result<Category, String> {
     let mut app = state.lock().map_err(|e| e.to_string())?;
+
+    // 验证名称非空
+    let name = data.name.trim().to_string();
+    if name.is_empty() {
+        return Err("分类名称不能为空".to_string());
+    }
 
     let cat = app.categories.iter_mut().find(|c| c.id == data.id)
         .ok_or("分类不存在".to_string())?;
@@ -327,13 +358,13 @@ fn update_category(data: UpdateCategoryData, state: State<'_, Mutex<AppState>>) 
         return Err("预设分类不可修改".to_string());
     }
 
-    cat.name = data.name;
+    cat.name = name;
     if let Some(icon) = data.icon {
         cat.icon = icon;
     }
 
     let result = cat.clone();
-    app.save_categories();
+    app.save_categories()?;
     Ok(result)
 }
 
@@ -348,17 +379,25 @@ fn delete_category(id: u32, state: State<'_, Mutex<AppState>>) -> Result<(), Str
         return Err("预设分类不可删除".to_string());
     }
 
-    // 如果是父分类，同时删除其下所有子分类（仅删除非预设的子分类）
+    // 收集所有即将被删除的分类 ID（包括子分类）
+    let mut ids_to_delete: Vec<u32> = vec![id];
     if cat.parent_id.is_none() {
         let child_ids: Vec<u32> = app.categories.iter()
             .filter(|c| c.parent_id == Some(id) && !c.is_preset)
             .map(|c| c.id)
             .collect();
-        app.categories.retain(|c| !child_ids.contains(&c.id));
+        ids_to_delete.extend(child_ids);
     }
 
-    app.categories.retain(|c| c.id != id);
-    app.save_categories();
+    // 检查是否有账单引用这些分类
+    let has_expenses = app.expenses.iter().any(|e| ids_to_delete.contains(&e.category_id));
+    if has_expenses {
+        return Err("该分类下存在账单记录，请先修改相关账单的分类后再删除".to_string());
+    }
+
+    // 执行删除
+    app.categories.retain(|c| !ids_to_delete.contains(&c.id));
+    app.save_categories()?;
     Ok(())
 }
 

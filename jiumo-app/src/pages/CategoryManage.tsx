@@ -4,7 +4,7 @@ import {
   message, Spin, Empty, Tooltip
 } from 'antd'
 import {
-  PlusOutlined, EditOutlined, DeleteOutlined, LockOutlined, FolderOutlined
+  PlusOutlined, EditOutlined, DeleteOutlined, LockOutlined
 } from '@ant-design/icons'
 import { useStore } from '../store/useStore'
 import type { Category } from '../types/global'
@@ -79,9 +79,9 @@ export default function CategoryManage(): JSX.Element {
     }
   }
 
-  // 构建分类树
+  // 构建分类树（categories 已是树形结构，子分类嵌套在 parent.children 中）
   const parentCategories = categories.filter(c => !c.parent_id)
-  const getChildren = (parentId: number) => categories.filter(c => c.parent_id === parentId)
+  const getChildren = (parentId: number) => categories.find(c => c.id === parentId)?.children || []
 
   return (
     <div style={{ maxWidth: 700, margin: '0 auto' }}>

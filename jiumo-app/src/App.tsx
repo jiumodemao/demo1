@@ -1,8 +1,9 @@
 import { Layout, Tabs } from 'antd'
-import { PlusCircleOutlined, UnorderedListOutlined, AppstoreOutlined } from '@ant-design/icons'
+import { PlusCircleOutlined, UnorderedListOutlined, AppstoreOutlined, ExperimentOutlined } from '@ant-design/icons'
 import AddExpense from './pages/AddExpense'
 import ExpenseList from './pages/ExpenseList'
 import CategoryManage from './pages/CategoryManage'
+import SnakeGame from './pages/SnakeGame'
 
 const { Header, Content } = Layout
 
@@ -36,6 +37,16 @@ const tabItems = [
       </span>
     ),
     children: <CategoryManage />
+  },
+  {
+    key: 'snake',
+    label: (
+      <span>
+        <ExperimentOutlined />
+        贪吃蛇
+      </span>
+    ),
+    children: <SnakeGame />
   }
 ]
 
