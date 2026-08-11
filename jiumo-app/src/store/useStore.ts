@@ -19,12 +19,18 @@ interface AppState {
 
   // 添加支出
   addingExpense: boolean
-  addExpense: (data: {
-    amount: number
-    categoryId: number
-    date: string
-    note?: string
-  }) => Promise<ExpenseRecord | null>
+  // 分类管理
+  addCategory: (data: {
+    name: string
+    icon?: string
+    parent_id?: number | null
+  }) => Promise<Category | null>
+  updateCategory: (data: {
+    id: number
+    name: string
+    icon?: string
+  }) => Promise<Category | null>
+  deleteCategory: (id: number) => Promise<boolean>
 }
 
 export const useStore = create<AppState>((set) => ({
@@ -64,6 +70,39 @@ export const useStore = create<AppState>((set) => ({
       return record
     } finally {
       set({ addingExpense: false })
+    }
+  },
+
+  // 添加分类
+  addCategory: async (data) => {
+    try {
+      const category = await invoke<Category>('add_category', { data })
+      await useStore.getState().loadCategories()
+      return category
+    } catch (e) {
+      throw e
+    }
+  },
+
+  // 修改分类
+  updateCategory: async (data) => {
+    try {
+      const category = await invoke<Category>('update_category', { data })
+      await useStore.getState().loadCategories()
+      return category
+    } catch (e) {
+      throw e
+    }
+  },
+
+  // 删除分类
+  deleteCategory: async (id) => {
+    try {
+      await invoke('delete_category', { id })
+      await useStore.getState().loadCategories()
+      return true
+    } catch (e) {
+      throw e
     }
   }
 }))

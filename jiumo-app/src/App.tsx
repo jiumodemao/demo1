@@ -1,7 +1,8 @@
 import { Layout, Tabs } from 'antd'
-import { PlusCircleOutlined, UnorderedListOutlined } from '@ant-design/icons'
+import { PlusCircleOutlined, UnorderedListOutlined, AppstoreOutlined } from '@ant-design/icons'
 import AddExpense from './pages/AddExpense'
 import ExpenseList from './pages/ExpenseList'
+import CategoryManage from './pages/CategoryManage'
 
 const { Header, Content } = Layout
 
@@ -25,6 +26,16 @@ const tabItems = [
       </span>
     ),
     children: <ExpenseList />
+  },
+  {
+    key: 'categories',
+    label: (
+      <span>
+        <AppstoreOutlined />
+        分类管理
+      </span>
+    ),
+    children: <CategoryManage />
   }
 ]
 

@@ -5,6 +5,7 @@ export interface Category {
   icon: string
   parent_id: number | null
   sort_order: number
+  is_preset: boolean
   children?: Category[]
 }
 

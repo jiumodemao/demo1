@@ -3,6 +3,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::State;
+use tauri::Manager;
 
 // ==================== 数据结构 ====================
 
@@ -13,6 +14,8 @@ pub struct Category {
     pub icon: String,
     pub parent_id: Option<u32>,
     pub sort_order: u32,
+    #[serde(default)]
+    pub is_preset: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub children: Option<Vec<Category>>,
 }
@@ -52,6 +55,20 @@ pub struct ExpenseFilters {
     pub category_id: Option<u32>,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+pub struct AddCategoryData {
+    pub name: String,
+    pub icon: Option<String>,
+    pub parent_id: Option<u32>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct UpdateCategoryData {
+    pub id: u32,
+    pub name: String,
+    pub icon: Option<String>,
+}
+
 // ==================== 应用状态 ====================
 
 struct AppState {
@@ -89,6 +106,15 @@ impl AppState {
         if let Ok(raw) = fs::read_to_string(self.categories_file()) {
             if let Ok(data) = serde_json::from_str::<Vec<Category>>(&raw) {
                 self.categories = data;
+                // 迁移旧数据：没有 is_preset 标记的分类全部设为预设
+                if !self.categories.iter().any(|c| c.is_preset)
+                    && !self.categories.is_empty()
+                {
+                    for cat in &mut self.categories {
+                        cat.is_preset = true;
+                    }
+                    self.save_categories();
+                }
             }
         }
         if let Ok(raw) = fs::read_to_string(self.expenses_file()) {
@@ -138,6 +164,7 @@ impl AppState {
                 icon: icon.to_string(),
                 parent_id: None,
                 sort_order: i as u32,
+                is_preset: true,
                 children: None,
             });
             id += 1;
@@ -148,6 +175,7 @@ impl AppState {
                     icon: String::new(),
                     parent_id: Some(parent_id),
                     sort_order: j as u32,
+                    is_preset: true,
                     children: None,
                 });
                 id += 1;
@@ -262,6 +290,78 @@ fn get_expenses(filters: Option<ExpenseFilters>, state: State<'_, Mutex<AppState
     Ok(result)
 }
 
+#[tauri::command]
+fn add_category(data: AddCategoryData, state: State<'_, Mutex<AppState>>) -> Result<Category, String> {
+    let mut app = state.lock().map_err(|e| e.to_string())?;
+
+    // 计算新 ID
+    let new_id = app.categories.iter().map(|c| c.id).max().unwrap_or(0) + 1;
+    // 计算排序号
+    let sort_order = app.categories.iter()
+        .filter(|c| c.parent_id == data.parent_id)
+        .count() as u32;
+
+    let category = Category {
+        id: new_id,
+        name: data.name,
+        icon: data.icon.unwrap_or_else(|| "📌".into()),
+        parent_id: data.parent_id,
+        sort_order,
+        is_preset: false,
+        children: None,
+    };
+
+    app.categories.push(category.clone());
+    app.save_categories();
+    Ok(category)
+}
+
+#[tauri::command]
+fn update_category(data: UpdateCategoryData, state: State<'_, Mutex<AppState>>) -> Result<Category, String> {
+    let mut app = state.lock().map_err(|e| e.to_string())?;
+
+    let cat = app.categories.iter_mut().find(|c| c.id == data.id)
+        .ok_or("分类不存在".to_string())?;
+
+    if cat.is_preset {
+        return Err("预设分类不可修改".to_string());
+    }
+
+    cat.name = data.name;
+    if let Some(icon) = data.icon {
+        cat.icon = icon;
+    }
+
+    let result = cat.clone();
+    app.save_categories();
+    Ok(result)
+}
+
+#[tauri::command]
+fn delete_category(id: u32, state: State<'_, Mutex<AppState>>) -> Result<(), String> {
+    let mut app = state.lock().map_err(|e| e.to_string())?;
+
+    let cat = app.categories.iter().find(|c| c.id == id)
+        .ok_or("分类不存在".to_string())?;
+
+    if cat.is_preset {
+        return Err("预设分类不可删除".to_string());
+    }
+
+    // 如果是父分类，同时删除其下所有子分类（仅删除非预设的子分类）
+    if cat.parent_id.is_none() {
+        let child_ids: Vec<u32> = app.categories.iter()
+            .filter(|c| c.parent_id == Some(id) && !c.is_preset)
+            .map(|c| c.id)
+            .collect();
+        app.categories.retain(|c| !child_ids.contains(&c.id));
+    }
+
+    app.categories.retain(|c| c.id != id);
+    app.save_categories();
+    Ok(())
+}
+
 // ==================== 应用入口 ====================
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -281,7 +381,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_categories,
             add_expense,
-            get_expenses
+            get_expenses,
+            add_category,
+            update_category,
+            delete_category
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
