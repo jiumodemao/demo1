@@ -15,3 +15,6 @@ out/
 *.swp
 *.swo
 *~
+
+# 临时下载的安装器
+rustup-init.exe
